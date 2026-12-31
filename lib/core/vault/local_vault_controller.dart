@@ -63,6 +63,9 @@ final class LocalVaultController extends ChangeNotifier {
   String? _recoveryFilePath;
   String? get recoveryFilePath => _recoveryFilePath;
 
+  String? _lastBackupPath;
+  String? get lastBackupPath => _lastBackupPath;
+
   bool _importedKeyWithoutLocalDatabase = false;
   bool get importedKeyWithoutLocalDatabase => _importedKeyWithoutLocalDatabase;
 
@@ -280,6 +283,7 @@ final class LocalVaultController extends ChangeNotifier {
         );
         _setInitializationStep('Writing the encrypted backup file');
         await _writeBackupFileAtomically(destination, backupContents);
+        _lastBackupPath = destination.path;
       } finally {
         databaseBytes.fillRange(0, databaseBytes.length, 0);
       }
@@ -452,6 +456,7 @@ final class LocalVaultController extends ChangeNotifier {
       await _journalRepository!.listEntries();
       _importedKeyWithoutLocalDatabase = false;
       _recoveryFilePath = null;
+      _lastBackupPath = null;
       _setInitializationStep('Backup restored');
       _setStatus(LocalVaultStatus.ready);
     } catch (_) {
