@@ -42,6 +42,9 @@ final class DayfoldDatabase extends _$DayfoldDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (Migrator migrator) async {
+      await migrator.createAll();
+    },
     onUpgrade: (Migrator migrator, int from, int to) async {
       if (from < 2) {
         // Existing encrypted rows become completed entries by default.
