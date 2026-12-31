@@ -78,8 +78,12 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
     final String body = _body.text;
 
     _saveQueue = _saveQueue.then<void>(
-      (_) => _persistDraftSnapshot(version, title, body),
-      onError: (Object _) => _persistDraftSnapshot(version, title, body),
+      (_) async {
+        await _persistDraftSnapshot(version, title, body);
+      },
+      onError: (Object _) async {
+        await _persistDraftSnapshot(version, title, body);
+      },
     );
   }
 
