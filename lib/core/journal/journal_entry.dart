@@ -7,6 +7,7 @@ final class JournalEntry {
     required this.createdAt,
     required this.updatedAt,
     required this.revision,
+    this.isDraft = false,
   });
 
   final String id;
@@ -15,4 +16,8 @@ final class JournalEntry {
   final DateTime createdAt;
   final DateTime updatedAt;
   final int revision;
+
+  /// Drafts are already encrypted and durable, but have not been explicitly
+  /// marked complete by the user.
+  final bool isDraft;
 }
