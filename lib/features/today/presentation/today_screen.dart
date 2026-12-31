@@ -135,13 +135,14 @@ class _CreateVaultScreenState extends State<_CreateVaultScreen> {
 
       final int fileLength = await file.length();
       if (fileLength > VaultBackupService.maximumBackupCharacters) {
-        throw StateError('The selected backup is too large for this version of Dayfold.');
+        throw StateError(
+          'The selected backup is too large for this version of Dayfold.',
+        );
       }
 
       if (!mounted) return;
 
-      final TextEditingController recoveryPassphrase =
-          TextEditingController();
+      final TextEditingController recoveryPassphrase = TextEditingController();
       final String? phrase;
       try {
         phrase = await showDialog<String>(
@@ -157,9 +158,8 @@ class _CreateVaultScreenState extends State<_CreateVaultScreen> {
                 border: OutlineInputBorder(),
                 labelText: 'Recovery passphrase',
               ),
-              onSubmitted: (_) => Navigator.of(
-                dialogContext,
-              ).pop(recoveryPassphrase.text),
+              onSubmitted: (_) =>
+                  Navigator.of(dialogContext).pop(recoveryPassphrase.text),
             ),
             actions: <Widget>[
               TextButton(
@@ -167,9 +167,8 @@ class _CreateVaultScreenState extends State<_CreateVaultScreen> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () => Navigator.of(
-                  dialogContext,
-                ).pop(recoveryPassphrase.text),
+                onPressed: () =>
+                    Navigator.of(dialogContext).pop(recoveryPassphrase.text),
                 child: const Text('Restore'),
               ),
             ],
