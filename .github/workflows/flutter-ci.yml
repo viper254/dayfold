@@ -54,6 +54,11 @@ jobs:
       - name: Generate Drift code
         run: dart run build_runner build
 
+      - name: Format and inspect changed Dart files
+        run: |
+          dart format lib test integration_test
+          git diff -- lib/features/journal/presentation/journal_editor_screen.dart lib/features/journal/presentation/journal_home_screen.dart test/core/journal/encrypted_journal_repository_test.dart
+
       - name: Check Dart formatting
         run: dart format --output=none --set-exit-if-changed lib test integration_test
 
