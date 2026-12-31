@@ -21,7 +21,7 @@ Dayfold is a private, local-first personal journal for Android, Windows and Linu
 
 ## Current status
 
-The project has completed the initial technical foundation and is entering **Phase 1: offline journal MVP**. The current development increment adds local vault onboarding, recovery-key export, device unlock, and encrypted journal entry create/read/edit/delete. The editor currently saves manually. Search, tags, calendar, autosave, attachments, encrypted database backup/restore and cloud providers are still outstanding. The recovery file contains a wrapped vault key only; it is not a journal backup. Treat all current builds as development prototypes, not as approved storage for sensitive journal data.
+The project has completed the initial technical foundation and is entering **Phase 1: offline journal MVP**. The current development increment adds local vault onboarding, recovery-key export, device unlock, and encrypted journal entry create/read/edit/delete. The editor now saves encrypted drafts locally after a short pause and flushes pending edits when the app is backgrounded or the editor closes. Drafts remain available after restart and can be completed with the explicit Save action. Search, tags, calendar, attachments, encrypted database backup/restore and cloud providers are still outstanding. The recovery file contains a wrapped vault key only; it is not a journal backup. Treat all current builds as development prototypes, not as approved storage for sensitive journal data.
 
 ## Engineering principles
 
