@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dayfold/core/journal/encrypted_journal_repository.dart';
+import 'package:dayfold/core/journal/journal_entry.dart';
 import 'package:dayfold/core/vault/device_vault_key_store.dart';
 import 'package:dayfold/core/vault/vault_database_session.dart';
 import 'package:dayfold/core/vault/vault_recovery_service.dart';
