@@ -131,7 +131,9 @@ final class VaultBackupService {
       );
     }
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('The selected file is not a valid Dayfold backup.');
+      throw const FormatException(
+        'The selected file is not a valid Dayfold backup.',
+      );
     }
 
     if (decoded['format'] != formatName ||
