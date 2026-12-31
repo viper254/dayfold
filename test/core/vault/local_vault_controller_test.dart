@@ -145,9 +145,7 @@ void main() {
     final File backupFile = File(
       '${supportDirectory.path}/Dayfold-Full-Backup.dayfold-backup',
     );
-    await controller.exportEncryptedBackup(
-      destinationPath: backupFile.path,
-    );
+    await controller.exportEncryptedBackup(destinationPath: backupFile.path);
 
     expect(controller.status, LocalVaultStatus.ready);
     expect(await backupFile.exists(), isTrue);
