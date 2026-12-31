@@ -49,23 +49,23 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
   }
 
   Future<void> _createEntry() async {
-    final bool? saved = await Navigator.of(context).push<bool>(
+    final bool? changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (BuildContext context) =>
             JournalEditorScreen(controller: widget.controller),
       ),
     );
-    if (saved == true) await _loadEntries();
+    if (changed == true) await _loadEntries();
   }
 
   Future<void> _editEntry(JournalEntry entry) async {
-    final bool? saved = await Navigator.of(context).push<bool>(
+    final bool? changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (BuildContext context) =>
             JournalEditorScreen(controller: widget.controller, entry: entry),
       ),
     );
-    if (saved == true) await _loadEntries();
+    if (changed == true) await _loadEntries();
   }
 
   Future<void> _deleteEntry(JournalEntry entry) async {
@@ -251,7 +251,9 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
                                 vertical: 10,
                               ),
                               title: Text(
-                                entry.title,
+                                entry.title.trim().isEmpty
+                                    ? 'Untitled draft'
+                                    : entry.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleMedium?.copyWith(
@@ -264,23 +266,50 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: <Widget>[
                                     Text(
-                                      entry.body.replaceAll(
-                                        RegExp(r'\s+'),
-                                        ' ',
-                                      ),
+                                      entry.body.trim().isEmpty
+                                          ? 'No text yet'
+                                          : entry.body.replaceAll(
+                                              RegExp(r'\s+'),
+                                              ' ',
+                                            ),
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 8),
-                                    Text(
-                                      MaterialLocalizations.of(context)
-                                          .formatMediumDate(
-                                            entry.updatedAt.toLocal(),
+                                    Row(
+                                      children: <Widget>[
+                                        if (entry.isDraft) ...<Widget>[
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: colors.secondaryContainer,
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              'Draft',
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color: colors.onSecondaryContainer,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
                                           ),
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
+                                          const SizedBox(width: 8),
+                                        ],
+                                        Text(
+                                          MaterialLocalizations.of(context)
+                                              .formatMediumDate(
+                                                entry.updatedAt.toLocal(),
+                                              ),
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
