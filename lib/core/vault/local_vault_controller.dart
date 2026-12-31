@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../database/dayfold_database.dart';
 import '../journal/encrypted_journal_repository.dart';
 import '../vault/device_vault_key_store.dart';
+import '../vault/vault_backup_service.dart';
 import '../vault/vault_database_session.dart';
 import '../vault/vault_recovery_service.dart';
 import '../vault/vault_session_manager.dart';
@@ -18,6 +21,7 @@ enum LocalVaultStatus {
   needsRecoveryExport,
   locked,
   ready,
+  maintenance,
   error,
 }
 
@@ -31,7 +35,9 @@ final class LocalVaultController extends ChangeNotifier {
     required this._supportDirectoryProvider,
     required this._secureKeyValueStore,
     VaultRecoveryService? recoveryService,
-  }) : _recoveryService = recoveryService ?? VaultRecoveryService();
+    VaultBackupService? backupService,
+  }) : _recoveryService = recoveryService ?? VaultRecoveryService(),
+       _backupService = backupService ?? VaultBackupService();
 
   factory LocalVaultController.production() {
     return LocalVaultController(
@@ -43,6 +49,7 @@ final class LocalVaultController extends ChangeNotifier {
   final Future<Directory> Function() _supportDirectoryProvider;
   final SecureKeyValueStore _secureKeyValueStore;
   final VaultRecoveryService _recoveryService;
+  final VaultBackupService _backupService;
 
   LocalVaultStatus _status = LocalVaultStatus.initializing;
   LocalVaultStatus get status => _status;
