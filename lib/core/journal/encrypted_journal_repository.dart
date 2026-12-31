@@ -45,6 +45,82 @@ final class EncryptedJournalRepository {
     return entries;
   }
 
+  /// Saves the editor's current contents as a durable encrypted draft.
+  ///
+  /// A draft is a normal encrypted journal row with an explicit draft flag.
+  /// This means interruption recovery does not depend on a plaintext sidecar,
+  /// a cloud connection or a separate key. Passing an existing entry updates
+  /// that row and preserves its opaque ID and creation timestamp.
+  Future<JournalEntry> saveDraft({
+    JournalEntry? entry,
+    required String title,
+    required String body,
+  }) async {
+    _validateDraftContent(title: title, body: body);
+
+    final String id = entry?.id ?? _newOpaqueId();
+    final DateTime now = DateTime.now().toUtc();
+    final Uint8List encryptedPayload = await _encryptPayload(
+      entryId: id,
+      title: title.trim(),
+      body: body,
+    );
+    final DayfoldDatabase database = _databaseSession.database;
+
+    return database.transaction<JournalEntry>(() async {
+      if (entry == null) {
+        await database
+            .into(database.journalEntries)
+            .insert(
+              JournalEntriesCompanion.insert(
+                id: id,
+                encryptedPayload: encryptedPayload,
+                createdAt: now,
+                updatedAt: now,
+                isDraft: const Value<bool>(true),
+              ),
+            );
+
+        return JournalEntry(
+          id: id,
+          title: title.trim(),
+          body: body,
+          createdAt: now,
+          updatedAt: now,
+          revision: 1,
+          isDraft: true,
+        );
+      }
+
+      final int changed =
+          await (database.update(
+            database.journalEntries,
+          )..where((JournalEntries table) => table.id.equals(entry.id))).write(
+            JournalEntriesCompanion(
+              encryptedPayload: Value<Uint8List>(encryptedPayload),
+              updatedAt: Value<DateTime>(now),
+              revision: Value<int>(entry.revision + 1),
+              isDraft: const Value<bool>(true),
+              isDeleted: const Value<bool>(false),
+            ),
+          );
+
+      if (changed != 1) {
+        throw StateError('The journal entry no longer exists.');
+      }
+
+      return JournalEntry(
+        id: entry.id,
+        title: title.trim(),
+        body: body,
+        createdAt: entry.createdAt,
+        updatedAt: now,
+        revision: entry.revision + 1,
+        isDraft: true,
+      );
+    });
+  }
+
   Future<JournalEntry> createEntry({
     required String title,
     required String body,
@@ -81,6 +157,7 @@ final class EncryptedJournalRepository {
     );
   }
 
+  /// Completes an existing entry or draft after the user explicitly saves it.
   Future<JournalEntry> updateEntry({
     required JournalEntry entry,
     required String title,
@@ -104,6 +181,8 @@ final class EncryptedJournalRepository {
             encryptedPayload: Value<Uint8List>(encryptedPayload),
             updatedAt: Value<DateTime>(now),
             revision: Value<int>(entry.revision + 1),
+            isDraft: const Value<bool>(false),
+            isDeleted: const Value<bool>(false),
           ),
         );
 
@@ -222,6 +301,7 @@ final class EncryptedJournalRepository {
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
           revision: row.revision,
+          isDraft: row.isDraft,
         );
       } finally {
         clearText.fillRange(0, clearText.length, 0);
@@ -256,6 +336,26 @@ final class EncryptedJournalRepository {
       rethrow;
     } catch (_) {
       throw FormatException('Invalid encrypted entry $field.');
+    }
+  }
+
+  static void _validateDraftContent({
+    required String title,
+    required String body,
+  }) {
+    if (title.trim().length > 200) {
+      throw ArgumentError.value(
+        title,
+        'title',
+        'Title must be 200 characters or fewer.',
+      );
+    }
+    if (utf8.encode(body).length > 1024 * 1024) {
+      throw ArgumentError.value(
+        body,
+        'body',
+        'Entry body must be 1 MiB or smaller.',
+      );
     }
   }
 
