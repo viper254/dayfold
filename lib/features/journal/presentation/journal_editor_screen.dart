@@ -130,9 +130,7 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
   Future<void> _flushPendingDraft() async {
     _autoSaveTimer?.cancel();
 
-    // Queue the flush itself so a simultaneous lifecycle callback and editor
-    // close cannot create duplicate draft rows or race the entry revision.
-    final Future<void> flush = _saveQueue.then<void>((_) async {
+    Future<void> persistLatestDraft() async {
       if (_lastSavedVersion < _editVersion) {
         final int version = _editVersion;
         final bool saved = await _persistDraftSnapshot(
@@ -144,7 +142,15 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
           throw StateError('Dayfold could not save the current draft.');
         }
       }
-    });
+    }
+
+    // Queue the flush itself so a simultaneous lifecycle callback and editor
+    // close cannot create duplicate draft rows or race the entry revision.
+    // A previous failed write must not prevent a later explicit retry.
+    final Future<void> flush = _saveQueue.then<void>(
+      (_) => persistLatestDraft(),
+      onError: (Object _) => persistLatestDraft(),
+    );
     _saveQueue = flush;
     await flush;
   }
