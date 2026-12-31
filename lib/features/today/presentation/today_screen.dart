@@ -28,6 +28,9 @@ class TodayScreen extends StatelessWidget {
             controller: controller,
           ),
           LocalVaultStatus.locked => _UnlockScreen(controller: controller),
+          LocalVaultStatus.maintenance => _LoadingScreen(
+            step: controller.initializationStep,
+          ),
           LocalVaultStatus.ready => JournalHomeScreen(controller: controller),
           LocalVaultStatus.error => _ErrorScreen(controller: controller),
         };
