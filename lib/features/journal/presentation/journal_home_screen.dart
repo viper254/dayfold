@@ -1,4 +1,8 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/journal/journal_entry.dart';
 import '../../../core/vault/local_vault_controller.dart';
@@ -68,6 +72,49 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
     if (changed == true) await _loadEntries();
   }
 
+  Future<void> _exportBackup() async {
+    try {
+      const XTypeGroup typeGroup = XTypeGroup(
+        label: 'Dayfold encrypted backup',
+        extensions: <String>['dayfold-backup'],
+        mimeTypes: <String>['application/octet-stream'],
+      );
+      final String suggestedName =
+          'Dayfold-Backup-${DateTime.now().toUtc().toIso8601String().replaceAll(':', '-')}.dayfold-backup';
+      String? destinationPath;
+
+      if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+        final FileSaveLocation? location = await getSaveLocation(
+          acceptedTypeGroups: <XTypeGroup>[typeGroup],
+          suggestedName: suggestedName,
+        );
+        destinationPath = location?.path;
+      } else {
+        final Directory? downloads = await getDownloadsDirectory();
+        if (downloads == null) {
+          throw StateError('A Downloads directory is not available on this device.');
+        }
+        destinationPath =
+            '${downloads.path}${Platform.pathSeparator}$suggestedName';
+      }
+
+      if (destinationPath == null) return;
+      await widget.controller.exportEncryptedBackup(
+        destinationPath: destinationPath,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Encrypted backup saved to $destinationPath')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
   Future<void> _deleteEntry(JournalEntry entry) async {
     final bool confirmed =
         await showDialog<bool>(
@@ -113,6 +160,11 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
       appBar: AppBar(
         title: const Text('Dayfold'),
         actions: <Widget>[
+          IconButton(
+            tooltip: 'Export encrypted backup',
+            onPressed: _exportBackup,
+            icon: const Icon(Icons.backup_outlined),
+          ),
           IconButton(
             tooltip: 'Lock vault',
             onPressed: () async {
