@@ -119,16 +119,16 @@ void main() {
       jsonDecode(backupJson) as Map,
     )..['formatVersion'] = 2;
 
-    expect(
-      () => backupService.openBackup(
+    await expectLater(
+      backupService.openBackup(
         backupJson: jsonEncode(unsupported),
         recoveryPassphrase: passphrase,
       ),
       throwsFormatException,
     );
 
-    expect(
-      () => backupService.openBackup(
+    await expectLater(
+      backupService.openBackup(
         backupJson: 'x' * (VaultBackupService.maximumBackupCharacters + 1),
         recoveryPassphrase: passphrase,
       ),
