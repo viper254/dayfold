@@ -24,6 +24,10 @@ class JournalEntries extends Table {
 
   BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
 
+  /// True while the user is still composing an entry. The encrypted payload
+  /// uses the same authenticated envelope as a completed entry.
+  BoolColumn get isDraft => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => <Column>{id};
 }
@@ -34,7 +38,20 @@ final class DayfoldDatabase extends _$DayfoldDatabase {
     : super(_openEncryptedExecutor(file, databaseKey));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (Migrator migrator) async {
+      await migrator.createAll();
+    },
+    onUpgrade: (Migrator migrator, int from, int to) async {
+      if (from < 2) {
+        // Existing encrypted rows become completed entries by default.
+        await migrator.addColumn(journalEntries, journalEntries.isDraft);
+      }
+    },
+  );
 }
 
 QueryExecutor _openEncryptedExecutor(File file, String databaseKey) {

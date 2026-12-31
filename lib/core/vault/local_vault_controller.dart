@@ -6,8 +6,10 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../database/dayfold_database.dart';
 import '../journal/encrypted_journal_repository.dart';
 import '../vault/device_vault_key_store.dart';
+import '../vault/vault_backup_service.dart';
 import '../vault/vault_database_session.dart';
 import '../vault/vault_recovery_service.dart';
 import '../vault/vault_session_manager.dart';
@@ -18,6 +20,7 @@ enum LocalVaultStatus {
   needsRecoveryExport,
   locked,
   ready,
+  maintenance,
   error,
 }
 
@@ -31,7 +34,9 @@ final class LocalVaultController extends ChangeNotifier {
     required this._supportDirectoryProvider,
     required this._secureKeyValueStore,
     VaultRecoveryService? recoveryService,
-  }) : _recoveryService = recoveryService ?? VaultRecoveryService();
+    VaultBackupService? backupService,
+  }) : _recoveryService = recoveryService ?? VaultRecoveryService(),
+       _backupService = backupService ?? VaultBackupService();
 
   factory LocalVaultController.production() {
     return LocalVaultController(
@@ -43,6 +48,7 @@ final class LocalVaultController extends ChangeNotifier {
   final Future<Directory> Function() _supportDirectoryProvider;
   final SecureKeyValueStore _secureKeyValueStore;
   final VaultRecoveryService _recoveryService;
+  final VaultBackupService _backupService;
 
   LocalVaultStatus _status = LocalVaultStatus.initializing;
   LocalVaultStatus get status => _status;
@@ -55,6 +61,9 @@ final class LocalVaultController extends ChangeNotifier {
 
   String? _recoveryFilePath;
   String? get recoveryFilePath => _recoveryFilePath;
+
+  String? _lastBackupPath;
+  String? get lastBackupPath => _lastBackupPath;
 
   bool _importedKeyWithoutLocalDatabase = false;
   bool get importedKeyWithoutLocalDatabase => _importedKeyWithoutLocalDatabase;
@@ -194,6 +203,398 @@ final class LocalVaultController extends ChangeNotifier {
     }
     _openRepository();
     _setStatus(LocalVaultStatus.ready);
+  }
+
+  /// Writes one portable, authenticated, encrypted snapshot of this vault.
+  ///
+  /// The encrypted database is checkpointed and closed before its bytes are
+  /// copied. The database is then reopened on this device even when export
+  /// fails, so backing up never intentionally leaves the journal locked.
+  Future<void> exportEncryptedBackup({required String destinationPath}) async {
+    if (_status != LocalVaultStatus.ready ||
+        _profile == null ||
+        _vaultSession?.isUnlocked != true ||
+        _databaseSession?.isOpen != true) {
+      throw StateError('Unlock the journal before creating a backup.');
+    }
+    if (destinationPath.trim().isEmpty) {
+      throw ArgumentError.value(destinationPath, 'destinationPath');
+    }
+
+    final File destination = File(destinationPath).absolute;
+    if (destination.path == _databaseFile!.absolute.path ||
+        destination.path == _profileFile!.absolute.path) {
+      throw ArgumentError.value(
+        destinationPath,
+        'destinationPath',
+        'Choose a separate file for the encrypted backup.',
+      );
+    }
+
+    final String vaultId = _profile!.vaultId;
+    final VaultRecoveryEnvelope recoveryEnvelope = _profile!.envelope;
+    final Uint8List backupKey = await _vaultSession!.derivePurposeKey(
+      purpose: 'backups',
+    );
+    _setInitializationStep('Preparing an encrypted journal snapshot');
+    _setStatus(LocalVaultStatus.maintenance);
+
+    try {
+      final checkpoint = await _databaseSession!.database
+          .customSelect('PRAGMA wal_checkpoint(TRUNCATE)')
+          .getSingle();
+      if (checkpoint.data.isEmpty || checkpoint.data.values.first != 0) {
+        throw StateError(
+          'Dayfold could not safely checkpoint the journal database. '
+          'Close other journal activity and try again.',
+        );
+      }
+
+      // Close the database before reading the main file so a committed write
+      // cannot be left only in a WAL sidecar.
+      await _databaseSession!.lock();
+
+      final File walFile = File('${_databaseFile!.path}-wal');
+      if (await walFile.exists() && await walFile.length() > 0) {
+        throw StateError(
+          'The journal database still has pending SQLite WAL data. '
+          'Dayfold did not create an incomplete backup.',
+        );
+      }
+
+      final int databaseLength = await _databaseFile!.length();
+      if (databaseLength == 0 ||
+          databaseLength > VaultBackupService.maximumDatabaseBytes) {
+        throw StateError(
+          'The local database is empty or exceeds this version’s '
+          '128 MiB backup limit.',
+        );
+      }
+
+      final Uint8List databaseBytes = await _databaseFile!.readAsBytes();
+      try {
+        final String backupContents = await _backupService.createBackup(
+          recoveryEnvelope: recoveryEnvelope,
+          backupKey: backupKey,
+          databaseBytes: databaseBytes,
+        );
+        _setInitializationStep('Writing the encrypted backup file');
+        await _writeBackupFileAtomically(destination, backupContents);
+        _lastBackupPath = destination.path;
+      } finally {
+        databaseBytes.fillRange(0, databaseBytes.length, 0);
+      }
+    } finally {
+      backupKey.fillRange(0, backupKey.length, 0);
+
+      // Restore the in-memory session and database after success or failure.
+      try {
+        if (!_databaseSession!.isOpen) {
+          final bool unlocked = await _databaseSession!.unlockWithDeviceKey(
+            vaultId: vaultId,
+          );
+          if (!unlocked) {
+            throw StateError('The device vault key disappeared during backup.');
+          }
+          _openRepository();
+        }
+        if (_status == LocalVaultStatus.maintenance) {
+          _setInitializationStep('Backup complete');
+          _setStatus(LocalVaultStatus.ready);
+        }
+      } catch (error) {
+        _journalRepository = null;
+        _errorMessage = _friendlyError(error);
+        _setStatus(LocalVaultStatus.error);
+        rethrow;
+      }
+    }
+  }
+
+  /// Restores a complete backup only into a clean installation.
+  ///
+  /// The database is first decrypted from the backup container into a staged
+  /// file, then opened with the derived database key and checked with SQLite's
+  /// integrity checker. Only after validation is it installed. Existing vault
+  /// profiles or non-empty databases are never overwritten.
+  Future<void> restoreEncryptedBackup({
+    required String backupJson,
+    required String recoveryPassphrase,
+  }) async {
+    if (_status != LocalVaultStatus.needsSetup || _profile != null) {
+      throw StateError(
+        'A backup can only be restored into a clean Dayfold installation. '
+        'The existing vault will not be replaced.',
+      );
+    }
+    _ensureSessionServices();
+    final File? databaseFile = _databaseFile;
+    final File? profileFile = _profileFile;
+    if (databaseFile == null || profileFile == null) {
+      throw StateError('Local vault storage has not been initialized.');
+    }
+    if (await profileFile.exists()) {
+      throw StateError('A local vault profile already exists.');
+    }
+    if (await databaseFile.exists()) {
+      if (await databaseFile.length() > 0) {
+        throw StateError(
+          'A local journal database already exists. Dayfold will not overwrite it.',
+        );
+      }
+      await databaseFile.delete();
+    }
+
+    final File stagedFile = File('${databaseFile.path}.restore.tmp');
+    final File stagedWal = File('${stagedFile.path}-wal');
+    final File stagedShm = File('${stagedFile.path}-shm');
+    final DeviceVaultKeyStore deviceKeyStore = DeviceVaultKeyStore(
+      keyValueStore: _secureKeyValueStore,
+    );
+
+    // Remove only abandoned staging artifacts from an earlier interrupted
+    // restore. A non-empty canonical sidecar means this is not a clean target.
+    for (final File sidecar in <File>[
+      File('${databaseFile.path}-wal'),
+      File('${databaseFile.path}-shm'),
+    ]) {
+      if (await sidecar.exists()) {
+        if (await sidecar.length() > 0) {
+          throw StateError(
+            'Unrecognised journal database sidecar data exists. '
+            'Dayfold will not overwrite it during restore.',
+          );
+        }
+        await sidecar.delete();
+      }
+    }
+    for (final File temporary in <File>[stagedFile, stagedWal, stagedShm]) {
+      if (await temporary.exists()) {
+        await temporary.delete();
+      }
+    }
+
+    RecoveredVaultBackup? backup;
+    bool databaseInstalled = false;
+    bool deviceKeyWriteAttempted = false;
+    _setInitializationStep('Authenticating the encrypted backup');
+    _setStatus(LocalVaultStatus.maintenance);
+
+    try {
+      backup = await _backupService.openBackup(
+        backupJson: backupJson,
+        recoveryPassphrase: recoveryPassphrase,
+      );
+      final String vaultId = backup.recoveryEnvelope.vaultId;
+
+      _setInitializationStep('Validating the encrypted journal database');
+      final Uint8List databaseKeyBytes = await _recoveryService
+          .derivePurposeKey(
+            vaultKey: backup.masterVaultKey,
+            vaultId: vaultId,
+            purpose: 'database',
+          );
+
+      try {
+        await stagedFile.writeAsBytes(backup.databaseBytes, flush: true);
+        final String databaseKey = base64Url
+            .encode(databaseKeyBytes)
+            .replaceAll('=', '');
+        final DayfoldDatabase stagedDatabase = DayfoldDatabase(
+          file: stagedFile,
+          databaseKey: databaseKey,
+        );
+        try {
+          await stagedDatabase
+              .customSelect('SELECT COUNT(*) FROM sqlite_master')
+              .getSingle();
+          final integrity = await stagedDatabase
+              .customSelect('PRAGMA integrity_check')
+              .getSingle();
+          if (integrity.data.isEmpty || integrity.data.values.first != 'ok') {
+            throw const FormatException(
+              'The encrypted journal database failed SQLite integrity checks.',
+            );
+          }
+          final table = await stagedDatabase
+              .customSelect(
+                "SELECT COUNT(*) FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'journal_entries'",
+              )
+              .getSingle();
+          if (table.data.isEmpty || table.data.values.first != 1) {
+            throw const FormatException(
+              'The backup does not contain a Dayfold journal database.',
+            );
+          }
+          await stagedDatabase
+              .customSelect('SELECT COUNT(*) FROM journal_entries')
+              .getSingle();
+        } finally {
+          await stagedDatabase.close();
+        }
+      } finally {
+        databaseKeyBytes.fillRange(0, databaseKeyBytes.length, 0);
+      }
+
+      // Install the verified database and profile only after the staged copy
+      // has opened with the expected cipher and passed integrity validation.
+      await stagedFile.rename(databaseFile.path);
+      databaseInstalled = true;
+      _profile = _LocalVaultProfile(
+        vaultId: vaultId,
+        envelope: backup.recoveryEnvelope,
+        recoveryExported: true,
+      );
+      await _writeProfile();
+
+      final Uint8List? existingDeviceKey = await deviceKeyStore.readMasterKey(
+        vaultId: vaultId,
+      );
+      if (existingDeviceKey != null) {
+        existingDeviceKey.fillRange(0, existingDeviceKey.length, 0);
+        throw StateError(
+          'A device key already exists for this vault ID. '
+          'Dayfold will not replace existing key material.',
+        );
+      }
+
+      deviceKeyWriteAttempted = true;
+      await deviceKeyStore.writeMasterKey(
+        vaultId: vaultId,
+        masterKey: backup.masterVaultKey,
+      );
+      final bool opened = await _databaseSession!.unlockWithDeviceKey(
+        vaultId: vaultId,
+      );
+      if (!opened) {
+        throw StateError('Dayfold could not open the restored vault.');
+      }
+
+      _openRepository();
+      // Authenticate every journal row before reporting restore success.
+      await _journalRepository!.listEntries();
+      _importedKeyWithoutLocalDatabase = false;
+      _recoveryFilePath = null;
+      _lastBackupPath = null;
+      _setInitializationStep('Backup restored');
+      _setStatus(LocalVaultStatus.ready);
+    } catch (_) {
+      if (_databaseSession?.isOpen == true) {
+        try {
+          await _databaseSession!.lock();
+        } catch (_) {
+          // Continue rollback even if closing the staged/restored database fails.
+        }
+      } else if (_vaultSession?.isUnlocked == true) {
+        _vaultSession!.lock();
+      }
+
+      if (deviceKeyWriteAttempted && _profile != null) {
+        try {
+          await deviceKeyStore.deleteMasterKey(vaultId: _profile!.vaultId);
+        } catch (_) {
+          // Preserve the original restore error.
+        }
+      }
+      if (await profileFile.exists()) {
+        try {
+          await profileFile.delete();
+        } catch (_) {
+          // Preserve the original restore error.
+        }
+      }
+      final File pendingProfile = File('${profileFile.path}.tmp');
+      if (await pendingProfile.exists()) {
+        try {
+          await pendingProfile.delete();
+        } catch (_) {
+          // Preserve the original restore error.
+        }
+      }
+      if (databaseInstalled && await databaseFile.exists()) {
+        try {
+          await databaseFile.delete();
+        } catch (_) {
+          // Preserve the original restore error.
+        }
+      }
+      for (final File sidecar in <File>[
+        File('${databaseFile.path}-wal'),
+        File('${databaseFile.path}-shm'),
+      ]) {
+        if (await sidecar.exists()) {
+          try {
+            await sidecar.delete();
+          } catch (_) {
+            // Preserve the original restore error.
+          }
+        }
+      }
+      _profile = null;
+      _journalRepository = null;
+      _setInitializationStep('Restore stopped; existing data was not replaced');
+      _setStatus(LocalVaultStatus.needsSetup);
+      rethrow;
+    } finally {
+      backup?.clear();
+      for (final File temporary in <File>[stagedFile, stagedWal, stagedShm]) {
+        if (await temporary.exists()) {
+          try {
+            await temporary.delete();
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
+  Future<void> _writeBackupFileAtomically(
+    File destination,
+    String contents,
+  ) async {
+    await destination.parent.create(recursive: true);
+    final File temporary = File('${destination.path}.tmp');
+    final File previous = File('${destination.path}.previous');
+
+    // Recover an earlier backup if the process stopped between moving the
+    // original destination aside and installing the temporary replacement.
+    if (!await destination.exists() && await previous.exists()) {
+      await previous.rename(destination.path);
+    }
+    await temporary.writeAsString(contents, flush: true);
+
+    bool previousMoved = false;
+    try {
+      if (await destination.exists()) {
+        if (await previous.exists()) {
+          await previous.delete();
+        }
+        await destination.rename(previous.path);
+        previousMoved = true;
+      }
+      await temporary.rename(destination.path);
+      if (previousMoved && await previous.exists()) {
+        try {
+          await previous.delete();
+        } catch (_) {
+          // The new destination is valid; retain the previous copy for safety.
+        }
+      }
+    } catch (_) {
+      if (await temporary.exists()) {
+        try {
+          await temporary.delete();
+        } catch (_) {
+          // Preserve the original file-operation failure.
+        }
+      }
+      if (previousMoved &&
+          !await destination.exists() &&
+          await previous.exists()) {
+        await previous.rename(destination.path);
+      }
+      rethrow;
+    }
   }
 
   Future<void> unlockWithDeviceKey() async {

@@ -1,4 +1,8 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/journal/journal_entry.dart';
 import '../../../core/vault/local_vault_controller.dart';
@@ -49,23 +53,68 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
   }
 
   Future<void> _createEntry() async {
-    final bool? saved = await Navigator.of(context).push<bool>(
+    final bool? changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (BuildContext context) =>
             JournalEditorScreen(controller: widget.controller),
       ),
     );
-    if (saved == true) await _loadEntries();
+    if (changed == true) await _loadEntries();
   }
 
   Future<void> _editEntry(JournalEntry entry) async {
-    final bool? saved = await Navigator.of(context).push<bool>(
+    final bool? changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (BuildContext context) =>
             JournalEditorScreen(controller: widget.controller, entry: entry),
       ),
     );
-    if (saved == true) await _loadEntries();
+    if (changed == true) await _loadEntries();
+  }
+
+  Future<void> _exportBackup() async {
+    try {
+      const XTypeGroup typeGroup = XTypeGroup(
+        label: 'Dayfold encrypted backup',
+        extensions: <String>['dayfold-backup'],
+        mimeTypes: <String>['application/octet-stream'],
+      );
+      final String suggestedName =
+          'Dayfold-Backup-${DateTime.now().toUtc().toIso8601String().replaceAll(':', '-')}.dayfold-backup';
+      String? destinationPath;
+
+      if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+        final FileSaveLocation? location = await getSaveLocation(
+          acceptedTypeGroups: <XTypeGroup>[typeGroup],
+          suggestedName: suggestedName,
+        );
+        destinationPath = location?.path;
+      } else {
+        final Directory? downloads = await getDownloadsDirectory();
+        if (downloads == null) {
+          throw StateError(
+            'A Downloads directory is not available on this device.',
+          );
+        }
+        destinationPath =
+            '${downloads.path}${Platform.pathSeparator}$suggestedName';
+      }
+
+      if (destinationPath == null) return;
+      await widget.controller.exportEncryptedBackup(
+        destinationPath: destinationPath,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Encrypted backup saved to $destinationPath')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
   }
 
   Future<void> _deleteEntry(JournalEntry entry) async {
@@ -113,6 +162,11 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
       appBar: AppBar(
         title: const Text('Dayfold'),
         actions: <Widget>[
+          IconButton(
+            tooltip: 'Export encrypted backup',
+            onPressed: _exportBackup,
+            icon: const Icon(Icons.backup_outlined),
+          ),
           IconButton(
             tooltip: 'Lock vault',
             onPressed: () async {
@@ -181,6 +235,16 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
                               ),
                             ],
                           ),
+                          if (widget.controller.lastBackupPath
+                              case final String backupPath) ...<Widget>[
+                            const SizedBox(height: 10),
+                            SelectableText(
+                              'Last encrypted backup: $backupPath',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                           if (widget
                               .controller
                               .importedKeyWithoutLocalDatabase) ...<Widget>[
@@ -251,7 +315,9 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
                                 vertical: 10,
                               ),
                               title: Text(
-                                entry.title,
+                                entry.title.trim().isEmpty
+                                    ? 'Untitled draft'
+                                    : entry.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleMedium?.copyWith(
@@ -264,23 +330,52 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: <Widget>[
                                     Text(
-                                      entry.body.replaceAll(
-                                        RegExp(r'\s+'),
-                                        ' ',
-                                      ),
+                                      entry.body.trim().isEmpty
+                                          ? 'No text yet'
+                                          : entry.body.replaceAll(
+                                              RegExp(r'\s+'),
+                                              ' ',
+                                            ),
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 8),
-                                    Text(
-                                      MaterialLocalizations.of(context)
-                                          .formatMediumDate(
-                                            entry.updatedAt.toLocal(),
+                                    Row(
+                                      children: <Widget>[
+                                        if (entry.isDraft) ...<Widget>[
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: colors.secondaryContainer,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              'Draft',
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color: colors
+                                                        .onSecondaryContainer,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
                                           ),
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
+                                          const SizedBox(width: 8),
+                                        ],
+                                        Text(
+                                          MaterialLocalizations.of(context)
+                                              .formatMediumDate(
+                                                entry.updatedAt.toLocal(),
+                                              ),
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),

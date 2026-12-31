@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/vault/local_vault_controller.dart';
+import '../../../core/vault/vault_backup_service.dart';
 import '../../journal/presentation/journal_home_screen.dart';
 
 class TodayScreen extends StatelessWidget {
@@ -28,6 +29,9 @@ class TodayScreen extends StatelessWidget {
             controller: controller,
           ),
           LocalVaultStatus.locked => _UnlockScreen(controller: controller),
+          LocalVaultStatus.maintenance => _LoadingScreen(
+            step: controller.initializationStep,
+          ),
           LocalVaultStatus.ready => JournalHomeScreen(controller: controller),
           LocalVaultStatus.error => _ErrorScreen(controller: controller),
         };
@@ -116,6 +120,76 @@ class _CreateVaultScreenState extends State<_CreateVaultScreen> {
     }
   }
 
+  Future<void> _restoreBackup() async {
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      const XTypeGroup typeGroup = XTypeGroup(
+        label: 'Dayfold encrypted backup',
+        extensions: <String>['dayfold-backup'],
+      );
+      final XFile? file = await openFile(
+        acceptedTypeGroups: <XTypeGroup>[typeGroup],
+      );
+      if (file == null) return;
+
+      final int fileLength = await file.length();
+      if (fileLength > VaultBackupService.maximumBackupCharacters) {
+        throw StateError(
+          'The selected backup is too large for this version of Dayfold.',
+        );
+      }
+
+      if (!mounted) return;
+
+      final TextEditingController recoveryPassphrase = TextEditingController();
+      final String? phrase;
+      try {
+        phrase = await showDialog<String>(
+          context: context,
+          builder: (BuildContext dialogContext) => AlertDialog(
+            title: const Text('Restore your journal'),
+            content: TextField(
+              controller: recoveryPassphrase,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: 'Recovery passphrase',
+              ),
+              onSubmitted: (_) =>
+                  Navigator.of(dialogContext).pop(recoveryPassphrase.text),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () =>
+                    Navigator.of(dialogContext).pop(recoveryPassphrase.text),
+                child: const Text('Restore'),
+              ),
+            ],
+          ),
+        );
+      } finally {
+        recoveryPassphrase.dispose();
+      }
+      if (phrase == null) return;
+
+      await widget.controller.restoreEncryptedBackup(
+        backupJson: await file.readAsString(),
+        recoveryPassphrase: phrase,
+      );
+    } catch (error) {
+      if (mounted) _showMessage(error.toString());
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
@@ -196,6 +270,21 @@ class _CreateVaultScreenState extends State<_CreateVaultScreen> {
                     ),
                   ),
                   const SizedBox(height: 18),
+                  TextButton.icon(
+                    onPressed: _working ? null : _restoreBackup,
+                    icon: const Icon(Icons.restore_rounded),
+                    label: const Text('Restore from encrypted backup'),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Restoring requires the backup’s recovery passphrase. '
+                    'Dayfold will not overwrite an existing vault.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   Text(
                     'Keep this passphrase safe. Dayfold does not know it and '
                     'cannot reset it for you.',
