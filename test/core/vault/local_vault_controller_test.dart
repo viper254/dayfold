@@ -132,6 +132,58 @@ void main() {
     },
   );
 
+  test('exports and restores a complete encrypted journal backup', () async {
+    await controller.createVault(recoveryPassphrase: recoveryPassphrase);
+    await controller.exportRecoveryEnvelope(
+      destinationPath: '${supportDirectory.path}/recovery.json',
+    );
+    await controller.journalRepository.createEntry(
+      title: 'Backup survives device loss',
+      body: 'The full encrypted database is included in the backup.',
+    );
+
+    final File backupFile = File(
+      '${supportDirectory.path}/Dayfold-Full-Backup.dayfold-backup',
+    );
+    await controller.exportEncryptedBackup(
+      destinationPath: backupFile.path,
+    );
+
+    expect(controller.status, LocalVaultStatus.ready);
+    expect(await backupFile.exists(), isTrue);
+    final String backupJson = await backupFile.readAsString();
+    expect(backupJson, contains('dayfold-encrypted-backup'));
+    expect(backupJson, isNot(contains('Backup survives device loss')));
+
+    await controller.lock();
+    controller.dispose();
+
+    final Directory cleanInstallDirectory = Directory(
+      '${supportDirectory.path}/clean-install',
+    );
+    await cleanInstallDirectory.create(recursive: true);
+    controller = _createController(
+      supportDirectory: cleanInstallDirectory,
+      secureStore: _MemorySecureKeyValueStore(),
+    );
+    await controller.initialize();
+
+    expect(controller.status, LocalVaultStatus.needsSetup);
+    await controller.restoreEncryptedBackup(
+      backupJson: backupJson,
+      recoveryPassphrase: recoveryPassphrase,
+    );
+
+    expect(controller.status, LocalVaultStatus.ready);
+    final entries = await controller.journalRepository.listEntries();
+    expect(entries, hasLength(1));
+    expect(entries.single.title, 'Backup survives device loss');
+    expect(
+      entries.single.body,
+      'The full encrypted database is included in the backup.',
+    );
+  });
+
   test('does not allow journal writes before recovery key export', () async {
     await controller.createVault(recoveryPassphrase: recoveryPassphrase);
 
