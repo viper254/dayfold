@@ -138,6 +138,8 @@ class _CreateVaultScreenState extends State<_CreateVaultScreen> {
         throw StateError('The selected backup is too large for this version of Dayfold.');
       }
 
+      if (!mounted) return;
+
       final TextEditingController recoveryPassphrase =
           TextEditingController();
       final String? phrase;
