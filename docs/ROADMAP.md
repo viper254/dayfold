@@ -49,11 +49,12 @@
 - Entry titles and bodies are encrypted with an entry-specific authenticated-encryption envelope before being written to Drift.
 - Journal database and vault profile use the platform application-support directory; device keys remain in OS secure storage.
 - The editor now debounces changes into encrypted draft rows in the same encrypted database. Drafts remain visible and resumable after restart; app backgrounding and editor close flush pending text. Explicit Save marks a draft complete. The debounce window means a sudden process kill before the first draft write can still lose the latest keystrokes.
-- Local search, tags, calendar history, attachments and encrypted database backup/restore remain outstanding.
+- Encrypted full-journal backup and clean-install restore are implemented in format v1, with a 128 MiB database limit. The backup includes the encrypted SQLite database and recovery envelope; attachments are not implemented and are not included. Physical-device and cross-platform runtime acceptance tests remain outstanding.
+- Local search, tags, calendar history, attachments, entry export/import and the full offline acceptance test remain outstanding.
 - The recovery JSON contains the wrapped vault key only. It is not a copy of journal entries; importing it on a clean installation without the encrypted database opens an empty journal.
 - No cloud service or network connection is required by this slice.
 
-**Remaining exit criteria:** search, tags, calendar, entry export/import, encrypted database backup/restore, platform runtime coverage and an end-to-end offline acceptance test.
+**Remaining exit criteria:** search, tags, calendar, attachments, entry export/import, platform runtime coverage and an end-to-end offline acceptance test.
 
 ## Phase 2 — BYOC cloud foundation
 
