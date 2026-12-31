@@ -107,72 +107,69 @@ void main() {
     expect(reloaded.single.isDraft, isFalse);
   });
 
-  test('autosaves drafts as encrypted rows and completes them on Save', () async {
-    const String title = 'A draft title';
-    const String body = 'This draft should survive an interruption.';
+  test(
+    'autosaves drafts as encrypted rows and completes them on Save',
+    () async {
+      const String title = 'A draft title';
+      const String body = 'This draft should survive an interruption.';
 
-    final JournalEntry draft = await repository.saveDraft(
-      title: title,
-      body: body,
-    );
+      final JournalEntry draft = await repository.saveDraft(
+        title: title,
+        body: body,
+      );
 
-    expect(draft.isDraft, isTrue);
-    expect(draft.revision, 1);
+      expect(draft.isDraft, isTrue);
+      expect(draft.revision, 1);
 
-    final rawRows = await databaseSession.database
-        .select(databaseSession.database.journalEntries)
-        .get();
-    expect(rawRows, hasLength(1));
-    expect(rawRows.single.isDraft, isTrue);
-    expect(
-      utf8.decode(
-        rawRows.single.encryptedPayload,
-        allowMalformed: true,
-      ),
-      isNot(contains(title)),
-    );
-    expect(
-      utf8.decode(
-        rawRows.single.encryptedPayload,
-        allowMalformed: true,
-      ),
-      isNot(contains(body)),
-    );
+      final rawRows = await databaseSession.database
+          .select(databaseSession.database.journalEntries)
+          .get();
+      expect(rawRows, hasLength(1));
+      expect(rawRows.single.isDraft, isTrue);
+      expect(
+        utf8.decode(rawRows.single.encryptedPayload, allowMalformed: true),
+        isNot(contains(title)),
+      );
+      expect(
+        utf8.decode(rawRows.single.encryptedPayload, allowMalformed: true),
+        isNot(contains(body)),
+      );
 
-    final List<JournalEntry> restored = await repository.listEntries();
-    expect(restored, hasLength(1));
-    expect(restored.single.isDraft, isTrue);
-    expect(restored.single.title, title);
-    expect(restored.single.body, body);
+      final List<JournalEntry> restored = await repository.listEntries();
+      expect(restored, hasLength(1));
+      expect(restored.single.isDraft, isTrue);
+      expect(restored.single.title, title);
+      expect(restored.single.body, body);
 
-    await databaseSession.lock();
-    expect(
-      await databaseSession.unlockWithDeviceKey(vaultId: vaultId),
-      isTrue,
-    );
-    repository = EncryptedJournalRepository(
-      databaseSession: databaseSession,
-      vaultSession: vaultSession,
-    );
+      await databaseSession.lock();
+      expect(
+        await databaseSession.unlockWithDeviceKey(vaultId: vaultId),
+        isTrue,
+      );
+      repository = EncryptedJournalRepository(
+        databaseSession: databaseSession,
+        vaultSession: vaultSession,
+      );
 
-    final JournalEntry reopened = (await repository.listEntries()).single;
-    expect(reopened.isDraft, isTrue);
-    expect(reopened.title, title);
-    expect(reopened.body, body);
+      final JournalEntry reopened = (await repository.listEntries()).single;
+      expect(reopened.isDraft, isTrue);
+      expect(reopened.title, title);
+      expect(reopened.body, body);
 
-    final JournalEntry completed = await repository.updateEntry(
-      entry: reopened,
-      title: 'Completed title',
-      body: 'Completed body.',
-    );
-    expect(completed.isDraft, isFalse);
-    expect(completed.revision, 2);
+      final JournalEntry completed = await repository.updateEntry(
+        entry: reopened,
+        title: 'Completed title',
+        body: 'Completed body.',
+      );
+      expect(completed.isDraft, isFalse);
+      expect(completed.revision, 2);
 
-    final JournalEntry persisted = (await repository.listEntries()).single;
-    expect(persisted.isDraft, isFalse);
-    expect(persisted.title, 'Completed title');
-    expect(persisted.body, 'Completed body.');
-  });
+      final JournalEntry persisted = (await repository.listEntries()).single;
+      expect(persisted.isDraft, isFalse);
+      expect(persisted.title, 'Completed title');
+      expect(persisted.body, 'Completed body.');
+    },
+  );
 
   test(
     'keeps entries available after locking and reopening the vault',
