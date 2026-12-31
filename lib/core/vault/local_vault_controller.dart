@@ -355,6 +355,28 @@ final class LocalVaultController extends ChangeNotifier {
       keyValueStore: _secureKeyValueStore,
     );
 
+    // Remove only abandoned staging artifacts from an earlier interrupted
+    // restore. A non-empty canonical sidecar means this is not a clean target.
+    for (final File sidecar in <File>[
+      File('${databaseFile.path}-wal'),
+      File('${databaseFile.path}-shm'),
+    ]) {
+      if (await sidecar.exists()) {
+        if (await sidecar.length() > 0) {
+          throw StateError(
+            'Unrecognised journal database sidecar data exists. '
+            'Dayfold will not overwrite it during restore.',
+          );
+        }
+        await sidecar.delete();
+      }
+    }
+    for (final File temporary in <File>[stagedFile, stagedWal, stagedShm]) {
+      if (await temporary.exists()) {
+        await temporary.delete();
+      }
+    }
+
     RecoveredVaultBackup? backup;
     bool databaseInstalled = false;
     bool deviceKeyWriteAttempted = false;
@@ -480,18 +502,24 @@ final class LocalVaultController extends ChangeNotifier {
       if (await profileFile.exists()) {
         try {
           await profileFile.delete();
-        } catch (_) {}
+        } catch (_) {
+          // Preserve the original restore error.
+        }
       }
       final File pendingProfile = File('${profileFile.path}.tmp');
       if (await pendingProfile.exists()) {
         try {
           await pendingProfile.delete();
-        } catch (_) {}
+        } catch (_) {
+          // Preserve the original restore error.
+        }
       }
       if (databaseInstalled && await databaseFile.exists()) {
         try {
           await databaseFile.delete();
-        } catch (_) {}
+        } catch (_) {
+          // Preserve the original restore error.
+        }
       }
       for (final File sidecar in <File>[
         File('${databaseFile.path}-wal'),
@@ -500,7 +528,9 @@ final class LocalVaultController extends ChangeNotifier {
         if (await sidecar.exists()) {
           try {
             await sidecar.delete();
-          } catch (_) {}
+          } catch (_) {
+            // Preserve the original restore error.
+          }
         }
       }
       _profile = null;
@@ -527,6 +557,12 @@ final class LocalVaultController extends ChangeNotifier {
     await destination.parent.create(recursive: true);
     final File temporary = File('${destination.path}.tmp');
     final File previous = File('${destination.path}.previous');
+
+    // Recover an earlier backup if the process stopped between moving the
+    // original destination aside and installing the temporary replacement.
+    if (!await destination.exists() && await previous.exists()) {
+      await previous.rename(destination.path);
+    }
     await temporary.writeAsString(contents, flush: true);
 
     bool previousMoved = false;
@@ -540,11 +576,19 @@ final class LocalVaultController extends ChangeNotifier {
       }
       await temporary.rename(destination.path);
       if (previousMoved && await previous.exists()) {
-        await previous.delete();
+        try {
+          await previous.delete();
+        } catch (_) {
+          // The new destination is valid; retain the previous copy for safety.
+        }
       }
     } catch (_) {
       if (await temporary.exists()) {
-        await temporary.delete();
+        try {
+          await temporary.delete();
+        } catch (_) {
+          // Preserve the original file-operation failure.
+        }
       }
       if (previousMoved &&
           !await destination.exists() &&
