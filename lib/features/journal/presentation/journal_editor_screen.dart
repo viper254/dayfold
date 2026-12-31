@@ -129,19 +129,24 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
 
   Future<void> _flushPendingDraft() async {
     _autoSaveTimer?.cancel();
-    await _saveQueue;
 
-    if (_lastSavedVersion < _editVersion) {
-      final int version = _editVersion;
-      final bool saved = await _persistDraftSnapshot(
-        version,
-        _title.text,
-        _body.text,
-      );
-      if (!saved) {
-        throw StateError('Dayfold could not save the current draft.');
+    // Queue the flush itself so a simultaneous lifecycle callback and editor
+    // close cannot create duplicate draft rows or race the entry revision.
+    final Future<void> flush = _saveQueue.then<void>((_) async {
+      if (_lastSavedVersion < _editVersion) {
+        final int version = _editVersion;
+        final bool saved = await _persistDraftSnapshot(
+          version,
+          _title.text,
+          _body.text,
+        );
+        if (!saved) {
+          throw StateError('Dayfold could not save the current draft.');
+        }
       }
-    }
+    });
+    _saveQueue = flush;
+    await flush;
   }
 
   Future<void> _save() async {
@@ -157,9 +162,8 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
     setState(() => _saving = true);
     _autoSaveTimer?.cancel();
     try {
-      // Wait for an already-running autosave so the revision number used by
-      // the explicit Save operation is always current.
-      await _saveQueue;
+      // Flush any pending edits before marking the entry complete.
+      await _flushPendingDraft();
 
       if (_workingEntry != null) {
         _workingEntry = await widget.controller.journalRepository.updateEntry(
