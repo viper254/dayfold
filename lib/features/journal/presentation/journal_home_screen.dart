@@ -233,6 +233,16 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
                               ),
                             ],
                           ),
+                          if (widget.controller.lastBackupPath
+                              case final String backupPath) ...<Widget>[
+                            const SizedBox(height: 10),
+                            SelectableText(
+                              'Last encrypted backup: $backupPath',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                           if (widget
                               .controller
                               .importedKeyWithoutLocalDatabase) ...<Widget>[
