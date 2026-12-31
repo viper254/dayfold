@@ -210,9 +210,7 @@ final class LocalVaultController extends ChangeNotifier {
   /// The encrypted database is checkpointed and closed before its bytes are
   /// copied. The database is then reopened on this device even when export
   /// fails, so backing up never intentionally leaves the journal locked.
-  Future<void> exportEncryptedBackup({
-    required String destinationPath,
-  }) async {
+  Future<void> exportEncryptedBackup({required String destinationPath}) async {
     if (_status != LocalVaultStatus.ready ||
         _profile == null ||
         _vaultSession?.isUnlocked != true ||
@@ -390,11 +388,12 @@ final class LocalVaultController extends ChangeNotifier {
       final String vaultId = backup.recoveryEnvelope.vaultId;
 
       _setInitializationStep('Validating the encrypted journal database');
-      final Uint8List databaseKeyBytes = await _recoveryService.derivePurposeKey(
-        vaultKey: backup.masterVaultKey,
-        vaultId: vaultId,
-        purpose: 'database',
-      );
+      final Uint8List databaseKeyBytes = await _recoveryService
+          .derivePurposeKey(
+            vaultKey: backup.masterVaultKey,
+            vaultId: vaultId,
+            purpose: 'database',
+          );
 
       try {
         await stagedFile.writeAsBytes(backup.databaseBytes, flush: true);
@@ -406,13 +405,13 @@ final class LocalVaultController extends ChangeNotifier {
           databaseKey: databaseKey,
         );
         try {
-          await stagedDatabase.customSelect('SELECT COUNT(*) FROM sqlite_master')
+          await stagedDatabase
+              .customSelect('SELECT COUNT(*) FROM sqlite_master')
               .getSingle();
           final integrity = await stagedDatabase
               .customSelect('PRAGMA integrity_check')
               .getSingle();
-          if (integrity.data.isEmpty ||
-              integrity.data.values.first != 'ok') {
+          if (integrity.data.isEmpty || integrity.data.values.first != 'ok') {
             throw const FormatException(
               'The encrypted journal database failed SQLite integrity checks.',
             );
