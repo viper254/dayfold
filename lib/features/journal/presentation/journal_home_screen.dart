@@ -286,13 +286,15 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
                                             ),
                                             decoration: BoxDecoration(
                                               color: colors.secondaryContainer,
-                                              borderRadius: BorderRadius.circular(8),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
                                             ),
                                             child: Text(
                                               'Draft',
                                               style: theme.textTheme.labelSmall
                                                   ?.copyWith(
-                                                    color: colors.onSecondaryContainer,
+                                                    color: colors
+                                                        .onSecondaryContainer,
                                                     fontWeight: FontWeight.w600,
                                                   ),
                                             ),
