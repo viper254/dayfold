@@ -56,7 +56,9 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
       await _flushPendingDraft();
     } catch (_) {
       if (mounted) {
-        setState(() => _saveStatus = 'Draft not saved yet. Reopen Dayfold to retry.');
+        setState(
+          () => _saveStatus = 'Draft not saved yet. Reopen Dayfold to retry.',
+        );
       }
     }
   }
@@ -66,10 +68,7 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
     _editVersion++;
     setState(() => _saveStatus = 'Unsaved changes');
     _autoSaveTimer?.cancel();
-    _autoSaveTimer = Timer(
-      const Duration(milliseconds: 900),
-      _queueDraftSave,
-    );
+    _autoSaveTimer = Timer(const Duration(milliseconds: 900), _queueDraftSave);
   }
 
   void _queueDraftSave() {
@@ -97,9 +96,7 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
 
     // Do not create an empty record merely because the user opened and closed
     // a new editor. Existing entries may be deliberately cleared while editing.
-    if (_workingEntry == null &&
-        title.trim().isEmpty &&
-        body.trim().isEmpty) {
+    if (_workingEntry == null && title.trim().isEmpty && body.trim().isEmpty) {
       _lastSavedVersion = version;
       return true;
     }
@@ -107,11 +104,7 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
     setState(() => _saveStatus = 'Saving securely…');
     try {
       final JournalEntry saved = await widget.controller.journalRepository
-          .saveDraft(
-            entry: _workingEntry,
-            title: title,
-            body: body,
-          );
+          .saveDraft(entry: _workingEntry, title: title, body: body);
       _workingEntry = saved;
       _lastSavedVersion = version;
       if (mounted && version == _editVersion) {
@@ -202,7 +195,9 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
       _allowPop = true;
       Navigator.of(context).pop(_workingEntry != null);
     } catch (error) {
-      _showMessage('Dayfold kept the editor open because the draft was not saved. $error');
+      _showMessage(
+        'Dayfold kept the editor open because the draft was not saved. $error',
+      );
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -313,7 +308,9 @@ class _JournalEditorScreenState extends State<JournalEditorScreen>
                         textAlignVertical: TextAlignVertical.top,
                         keyboardType: TextInputType.multiline,
                         textCapitalization: TextCapitalization.sentences,
-                        style: theme.textTheme.bodyLarge?.copyWith(height: 1.65),
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          height: 1.65,
+                        ),
                         decoration: const InputDecoration(
                           hintText: 'What is on your mind?',
                           border: InputBorder.none,
