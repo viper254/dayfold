@@ -56,20 +56,23 @@ void main() {
     expect(backupJson, isNot(contains(passphrase)));
   });
 
-  test('restores the original vault key and encrypted database bytes', () async {
-    final RecoveredVaultBackup restored = await backupService.openBackup(
-      backupJson: backupJson,
-      recoveryPassphrase: passphrase,
-    );
+  test(
+    'restores the original vault key and encrypted database bytes',
+    () async {
+      final RecoveredVaultBackup restored = await backupService.openBackup(
+        backupJson: backupJson,
+        recoveryPassphrase: passphrase,
+      );
 
-    expect(restored.recoveryEnvelope.vaultId, vaultId);
-    expect(restored.createdAt, DateTime.utc(2026, 12, 31, 12));
-    expect(restored.masterVaultKey, orderedEquals(masterKey));
-    expect(restored.databaseBytes, orderedEquals(databaseBytes));
-    restored.clear();
-    expect(restored.masterVaultKey, everyElement(0));
-    expect(restored.databaseBytes, everyElement(0));
-  });
+      expect(restored.recoveryEnvelope.vaultId, vaultId);
+      expect(restored.createdAt, DateTime.utc(2026, 12, 31, 12));
+      expect(restored.masterVaultKey, orderedEquals(masterKey));
+      expect(restored.databaseBytes, orderedEquals(databaseBytes));
+      restored.clear();
+      expect(restored.masterVaultKey, everyElement(0));
+      expect(restored.databaseBytes, everyElement(0));
+    },
+  );
 
   test('rejects an incorrect recovery passphrase', () async {
     await expectLater(
