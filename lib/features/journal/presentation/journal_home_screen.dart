@@ -92,7 +92,9 @@ class _JournalHomeScreenState extends State<JournalHomeScreen> {
       } else {
         final Directory? downloads = await getDownloadsDirectory();
         if (downloads == null) {
-          throw StateError('A Downloads directory is not available on this device.');
+          throw StateError(
+            'A Downloads directory is not available on this device.',
+          );
         }
         destinationPath =
             '${downloads.path}${Platform.pathSeparator}$suggestedName';
