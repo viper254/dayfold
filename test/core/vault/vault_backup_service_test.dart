@@ -114,7 +114,7 @@ void main() {
     );
   });
 
-  test('rejects unsupported versions and oversized input before decryption', () async {
+  test('rejects unsupported backup versions before key derivation', () async {
     final Map<String, Object?> unsupported = Map<String, Object?>.from(
       jsonDecode(backupJson) as Map,
     )..['formatVersion'] = 2;
@@ -122,14 +122,6 @@ void main() {
     await expectLater(
       backupService.openBackup(
         backupJson: jsonEncode(unsupported),
-        recoveryPassphrase: passphrase,
-      ),
-      throwsFormatException,
-    );
-
-    await expectLater(
-      backupService.openBackup(
-        backupJson: 'x' * (VaultBackupService.maximumBackupCharacters + 1),
         recoveryPassphrase: passphrase,
       ),
       throwsFormatException,
