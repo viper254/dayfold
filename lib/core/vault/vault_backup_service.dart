@@ -41,11 +41,9 @@ final class RecoveredVaultBackup {
 /// envelope lets a clean installation recover the master key and derive the
 /// backup key without any Dayfold account or server.
 final class VaultBackupService {
-  VaultBackupService({
-    VaultRecoveryService? recoveryService,
-    Xchacha20? cipher,
-  }) : _recoveryService = recoveryService ?? VaultRecoveryService(),
-       _cipher = cipher ?? Xchacha20.poly1305Aead();
+  VaultBackupService({VaultRecoveryService? recoveryService, Xchacha20? cipher})
+    : _recoveryService = recoveryService ?? VaultRecoveryService(),
+      _cipher = cipher ?? Xchacha20.poly1305Aead();
 
   static const String formatName = 'dayfold-encrypted-backup';
   static const int formatVersion = 1;
@@ -119,14 +117,18 @@ final class VaultBackupService {
     required String recoveryPassphrase,
   }) async {
     if (backupJson.isEmpty || backupJson.length > maximumBackupCharacters) {
-      throw const FormatException('The selected Dayfold backup is too large or empty.');
+      throw const FormatException(
+        'The selected Dayfold backup is too large or empty.',
+      );
     }
 
     final Object? decoded;
     try {
       decoded = jsonDecode(backupJson);
     } on FormatException {
-      throw const FormatException('The selected file is not a valid Dayfold backup.');
+      throw const FormatException(
+        'The selected file is not a valid Dayfold backup.',
+      );
     }
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('The selected file is not a valid Dayfold backup.');
@@ -141,26 +143,36 @@ final class VaultBackupService {
     final Object? rawVaultId = decoded['vaultId'];
     if (rawVaultId is! String ||
         !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(rawVaultId)) {
-      throw const FormatException('The Dayfold backup has an invalid vault ID.');
+      throw const FormatException(
+        'The Dayfold backup has an invalid vault ID.',
+      );
     }
 
     final Object? rawCreatedAt = decoded['createdAt'];
     if (rawCreatedAt is! String) {
-      throw const FormatException('The Dayfold backup has no valid creation time.');
+      throw const FormatException(
+        'The Dayfold backup has no valid creation time.',
+      );
     }
     final DateTime createdAt;
     try {
       createdAt = DateTime.parse(rawCreatedAt).toUtc();
     } on FormatException {
-      throw const FormatException('The Dayfold backup has an invalid creation time.');
+      throw const FormatException(
+        'The Dayfold backup has an invalid creation time.',
+      );
     }
     if (createdAt.toIso8601String() != rawCreatedAt) {
-      throw const FormatException('The Dayfold backup creation time is not canonical.');
+      throw const FormatException(
+        'The Dayfold backup creation time is not canonical.',
+      );
     }
 
     final Object? rawRecoveryEnvelope = decoded['recoveryEnvelope'];
     if (rawRecoveryEnvelope is! Map<String, dynamic>) {
-      throw const FormatException('The Dayfold backup is missing its recovery envelope.');
+      throw const FormatException(
+        'The Dayfold backup is missing its recovery envelope.',
+      );
     }
     final VaultRecoveryEnvelope recoveryEnvelope =
         VaultRecoveryEnvelope.fromJson(
@@ -209,10 +221,7 @@ final class VaultBackupService {
         clearDatabase = await _cipher.decrypt(
           SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
           secretKey: SecretKey(backupKey),
-          aad: _associatedData(
-            vaultId: rawVaultId,
-            createdAt: rawCreatedAt,
-          ),
+          aad: _associatedData(vaultId: rawVaultId, createdAt: rawCreatedAt),
         );
       } catch (_) {
         throw const FormatException(
@@ -256,7 +265,9 @@ final class VaultBackupService {
       final List<int> bytes = base64Url.decode(base64Url.normalize(raw));
       if ((expectedLength != null && bytes.length != expectedLength) ||
           _encode(bytes) != raw) {
-        throw FormatException('The Dayfold backup $field has an invalid length.');
+        throw FormatException(
+          'The Dayfold backup $field has an invalid length.',
+        );
       }
       return bytes;
     } on FormatException {
